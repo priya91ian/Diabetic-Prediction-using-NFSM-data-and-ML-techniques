@@ -1,0 +1,100 @@
+# train_nfsm_model.py
+#
+# Train a neural network on NFSM features and save the full model as nfsm_model.h5
+# Input: results_nfsm_training.csv (with columns: PatientID, NFSM features, Outcome)
+
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import train_test_split
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import Dense
+from tensorflow.keras.optimizers import Adam
+
+# ------------- USER CONFIG -------------
+NFSM_CSV = "results_nfsm_training.csv"   # training CSV with Outcome column
+PATIENT_ID_COL = "PatientID"             # ID column (will be dropped from features)
+LABEL_COL = "Outcome"                    # target column
+MODEL_PATH = "nfsm_model.h5"             # full saved model file
+TEST_SIZE = 0.4                          # for 5 rows it's illustrative only
+RANDOM_STATE = 42
+EPOCHS = 200
+BATCH_SIZE = 4
+# ---------------------------------------
+
+
+def load_nfsm_data(path, id_col, label_col):
+    """Load NFSM CSV and split into feature matrix X and label vector y."""
+    df = pd.read_csv(path)
+    print("Loaded:", path)
+    print("Columns:", df.columns.tolist())
+
+    if label_col not in df.columns:
+        raise ValueError(f"Label column '{label_col}' not found in CSV.")
+
+    # labels
+    y = df[label_col].values.astype("float32")
+
+    # drop ID + label to get features
+    drop_cols = [label_col]
+    if id_col in df.columns:
+        drop_cols.append(id_col)
+
+    X = df.drop(columns=drop_cols)
+    print("Feature columns:", X.columns.tolist())
+
+    return X.values.astype("float32"), y
+
+
+def build_model(input_dim: int):
+    """Simple dense model for binary classification on NFSM features."""
+    model = Sequential()
+    model.add(Dense(32, input_dim=input_dim, activation="relu"))
+    model.add(Dense(16, activation="relu"))
+    model.add(Dense(1, activation="sigmoid"))  # binary output
+
+    model.compile(
+        loss="binary_crossentropy",
+        optimizer=Adam(learning_rate=0.001),
+        metrics=["accuracy"]
+    )
+    return model
+
+
+def main():
+    # 1. Load data
+    X, y = load_nfsm_data(NFSM_CSV, PATIENT_ID_COL, LABEL_COL)
+    print("X shape:", X.shape, " y shape:", y.shape)
+
+    # 2. Train/test split (tiny dataset, just for illustration)
+    X_train, X_test, y_train, y_test = train_test_split(
+        X, y,
+        test_size=TEST_SIZE,
+        random_state=RANDOM_STATE,
+        stratify=y
+    )
+
+    # 3. Build model
+    input_dim = X_train.shape[1]
+    model = build_model(input_dim)
+    model.summary()
+
+    # 4. Train
+    model.fit(
+        X_train, y_train,
+        validation_data=(X_test, y_test),
+        epochs=EPOCHS,
+        batch_size=BATCH_SIZE,
+        verbose=1
+    )
+
+    # 5. Evaluate
+    loss, acc = model.evaluate(X_test, y_test, verbose=0)
+    print(f"Test accuracy (illustrative, small NFSM dataset): {acc:.4f}")
+
+    # 6. Save full model (architecture + weights + optimizer state)
+    model.save(MODEL_PATH)
+    print(f"Saved full model to {MODEL_PATH}")
+
+
+if __name__ == "__main__":
+    main()
